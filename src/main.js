@@ -1,10 +1,10 @@
 ﻿(()=>{'use strict';
 const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d');
-const scoreEl=document.querySelector('#score'),livesEl=document.querySelector('#lives');
-const overlay=document.querySelector('#overlay'),startBtn=document.querySelector('#startBtn'),pauseBtn=document.querySelector('#pauseBtn'),soundBtn=document.querySelector('#soundBtn'),toast=document.querySelector('#toast');
-const menuOverlay=document.querySelector('#menuOverlay'),menuCard=document.querySelector('#menuCard'),transitionOverlay=document.querySelector('#transitionOverlay'),transitionText=document.querySelector('#transitionText');
-let W=960,H=540,last=0,raf=0,state='menu',score=0,levelStars=0,lives=5,camera=0,sound=true,audio,activeWorld=0,activeLevel=0,selectedWorld=0,menuPage='home',finishing=false;
-const W0=960,H0=540,groundY=458,STAR_GATE=50,SAVE_KEY='strichheld-progress-v2';
+const scoreEl=document.querySelector('#score'),livesEl=document.querySelector('#lives'),triesEl=document.querySelector('#tries');
+const overlay=document.querySelector('#overlay'),startBtn=document.querySelector('#startBtn'),pauseBtn=document.querySelector('#pauseBtn'),soundBtn=document.querySelector('#soundBtn');
+const menuOverlay=document.querySelector('#menuOverlay'),menuCard=document.querySelector('#menuCard'),transitionOverlay=document.querySelector('#transitionOverlay'),transitionText=document.querySelector('#transitionText'),touchControls=document.querySelector('#touchControls');
+let W=960,H=540,last=0,raf=0,state='menu',score=0,levelStars=0,lives=5,tries=0,lastAttemptWorld=-1,lastAttemptLevel=-1,camera=0,cameraY=0,sound=true,audio,activeWorld=0,activeLevel=0,selectedWorld=0,menuPage='home',finishing=false;
+const W0=960,H0=540,groundY=458,STAR_GATE=50,SAVE_KEY='stickman2dplatformer-progress-v3';
 const worlds=[
  {name:'Grüne Wiesen',icon:'🌿',description:'Weite Wiesen, sanfte Sprünge und flinke Dornenkugeln.',sky1:'#17364a',sky2:'#477b6b',hills:'#284e4a',platform:'#385879',top:'#75e4b7',accent:'#76f7c1',star:'#ffe17a',hazard:'#ff687d',hazardKind:'thorn'},
  {name:'Frostgipfel',icon:'❄️',description:'Rutschige Höhen, blaue Kristalle und eisige Patrouillen.',sky1:'#142d50',sky2:'#5494ad',hills:'#315578',platform:'#456d91',top:'#a6e5f4',accent:'#8de6ff',star:'#f5fcff',hazard:'#9beaff',hazardKind:'ice'},
@@ -13,7 +13,7 @@ const worlds=[
  {name:'Himmelsinseln',icon:'☁️',description:'Schmale Wolkenwege und wandernde Gewitterfunken.',sky1:'#17466a',sky2:'#70b8c5',hills:'#437997',platform:'#4b7792',top:'#b6f0e2',accent:'#90f4dc',star:'#fff29a',hazard:'#c9f8ff',hazardKind:'storm'},
  {name:'Magma-Vulkan',icon:'🌋',description:'Die letzte Welt: Lavafelder, Flammen und der schwerste Weg.',sky1:'#35152b',sky2:'#a13f36',hills:'#633039',platform:'#573442',top:'#ff8051',accent:'#ff7659',star:'#fff09a',hazard:'#ff4f2e',hazardKind:'lava'}
 ];
-let Wpx=960,Hpx=540,worldW=3200,activeTheme=worlds[0],platforms=[],stars=[],hazards=[],checkpointPositions=[],checkpoint={x:70,y:377,active:false},goal={x:0,y:360};
+let Wpx=960,Hpx=540,worldW=3200,activeTheme=worlds[0],platforms=[],stars=[],hazards=[],goal={x:0,y:360};
 const keys={left:false,right:false,jump:false};
 const player={x:75,y:0,vx:0,vy:0,w:27,h:47,ground:false,face:1,invuln:0,coyote:0,jumpBuffer:0,jumpsLeft:2,animPhase:0};
 function blankProgress(){return{unlockedLevels:worlds.map(()=>1),completed:worlds.map(()=>Array(10).fill(false)),bestStars:worlds.map(()=>Array(10).fill(0))}}
@@ -25,30 +25,109 @@ function worldUnlocked(w){return w===0||starsInWorld(w-1)>=STAR_GATE}
 function levelUnlocked(w,l){return worldUnlocked(w)&&l<progress.unlockedLevels[w]}
 function resize(){const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);Wpx=r.width;Hpx=r.height;ctx.setTransform(dpr*Wpx/W0,0,0,dpr*Hpx/H0,0,0)}new ResizeObserver(resize).observe(canvas);resize();
 function beep(freq=650,dur=.08){if(!sound)return;try{audio??=new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);o.frequency.value=freq;g.gain.setValueAtTime(.05,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+dur);o.start();o.stop(audio.currentTime+dur)}catch{}}
-function hud(){scoreEl.textContent=`${levelStars}/10`;livesEl.textContent=lives}
+function hud(){scoreEl.textContent=`${levelStars}/10`;livesEl.textContent=lives;triesEl.textContent=tries}
 function show(title,text,button='Weiter',emoji='✨'){document.querySelector('#cardTitle').textContent=title;document.querySelector('#cardText').textContent=text;document.querySelector('#cardEmoji').textContent=emoji;startBtn.textContent=button;overlay.classList.remove('hidden')}
+function seededRandom(w,l,salt=(Math.random()*4294967296)>>>0){let seed=(w+1)*0x9e3779b1^(l+1)*0x85ebca6b^salt;return()=>{seed|=0;seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function clamp(value,min,max){return Math.max(min,Math.min(max,value))}
 function makeLevel(w,l){
  activeWorld=w;activeLevel=l;activeTheme=worlds[w];document.documentElement.style.setProperty('--mint',activeTheme.accent);
- const difficulty=w*10+l,segmentCount=Math.min(10,6+Math.floor(difficulty/12)),gap=55+w*4+l*1.7,baseWidth=Math.max(390,520-w*13-l*2.7);
- platforms=[];stars=[];hazards=[];checkpointPositions=[];const segments=[];let x=0;
- for(let i=0;i<segmentCount;i++){const width=i===0?530:baseWidth+(i%2?25:-15);const segment={x,y:groundY,w:width};segments.push(segment);platforms.push({x:segment.x,y:groundY,w:segment.w,h:100,kind:'ground'});if(i>0)checkpointPositions.push(segment.x+48);
-  if(i<segmentCount-1){const floatWidth=Math.max(84,140-difficulty*.68),floatX=segment.x+segment.w*.48;const floatY=groundY-(78+w*4+l*.55);platforms.push({x:floatX,y:floatY,w:floatWidth,h:17,kind:'float'});x=segment.x+segment.w+gap}
+ const difficulty=10+w*10+l,random=seededRandom(w,l),segmentCount=Math.min(14,6+Math.floor(difficulty/6)),routeType=Math.floor(random()*12),targetGap=112+difficulty*.72,groundBase=Math.max(145,292-difficulty*1.35);
+ // Twelve route blueprints give each run a different large-scale silhouette, not only new gap sizes.
+ const anchorYs=[groundY],profileNoise=()=>((random()-.5)*30);
+ for(let i=1;i<segmentCount;i++){
+  const t=i/(segmentCount-1);let y;
+  switch(routeType){
+   case 0:y=430-275*t;break;                                      // long climb
+   case 1:y=175+265*t;break;                                      // long descent
+   case 2:y=430-Math.sin(t*Math.PI)*280;break;                     // high arch
+   case 3:y=165+Math.sin(t*Math.PI)*275;break;                     // deep basin
+   case 4:y=i%2?190:430;break;                                    // sharp zigzag
+   case 5:y=i%2?425:175;break;                                    // reverse zigzag
+   case 6:y=430-Math.round(t*4)*67;break;                          // stepped climb
+   case 7:y=300+Math.sin(t*Math.PI*4)*115;break;                   // rolling waves
+   case 8:y=t<.42?430-260*(t/.42):170+260*((t-.42)/.58);break;     // dip and rise
+   case 9:y=t<.34?430-260*(t/.34):t<.68?170:170+260*((t-.68)/.32);break; // shelf
+   case 10:y=355-Math.sin(t*Math.PI*4)*175;break;                  // repeated peaks
+   default:y=155+random()*285;break;                               // scattered heights
+  }
+  anchorYs.push(clamp(y+profileNoise(),145,442));
  }
- worldW=segments.at(-1).x+segments.at(-1).w;goal={x:worldW-86,y:groundY-98};checkpoint={x:70,y:groundY-81,active:false};checkpointPositions.unshift(70);
- for(let i=0;i<10;i++){const sx=110+(worldW-230)*i/9;const segment=segments.find(p=>sx>=p.x&&sx<=p.x+p.w)||segments.at(-1);const high=i%3===0;stars.push({x:sx,y:high?Math.max(300,groundY-(86+w*3+l*.35)):groundY-27,got:false})}
- const count=Math.min(5,1+Math.floor(difficulty/14));for(let i=0;i<count;i++){const si=Math.min(segments.length-1,1+Math.floor((i+1)*(segments.length-1)/(count+1)));const seg=segments[si];const hx=seg.x+seg.w*(.38+(i%2)*.22),hy=groundY-24;hazards.push({x:hx,y:hy,baseY:hy,lo:Math.max(seg.x+25,hx-seg.w*.18),hi:Math.min(seg.x+seg.w-25,hx+seg.w*.18),s:(i%2?-1:1)*(.72+difficulty*.017),r:14+Math.min(5,difficulty*.055),kind:activeTheme.hazardKind,tick:i*53,active:true,seed:i})}
+ const floatCounts=Array.from({length:segmentCount-1},(_,i)=>{
+  let count;
+  switch(routeType){
+   case 0:count=1+Math.floor(random()*3);break;
+   case 1:case 2:case 3:count=2+Math.floor(random()*3);break;
+   case 4:case 5:count=2+Math.floor(random()*4);break;
+   case 6:count=1+Math.floor(random()*3);break;
+   case 7:count=Math.floor(random()*3);break;
+   case 8:count=Math.floor(random()*4);break;
+   case 9:count=2+Math.floor(random()*3);break;
+   case 10:count=3+Math.floor(random()*3);break;
+   default:count=Math.floor(random()*6);break;
+  }
+  const rise=Math.abs(anchorYs[i+1]-anchorYs[i]),rawGap=targetGap+(random()-.5)*(25+difficulty*.24);
+  const minimumForRise=Math.max(0,Math.ceil(rise/52)-1),minimumForReach=rawGap>188?1:0;
+  return Math.min(5,Math.max(count,minimumForRise,minimumForReach));
+ });
+ const desiredFloatWidths=floatCounts.map(n=>n?Math.max(52,88-difficulty*.4+random()*14):0),clearances=floatCounts.map(n=>n?20+random()*10:0);
+ const gapPlans=floatCounts.map((count,i)=>{
+  let shape=(random()-.5)*56;
+  if(routeType===4||routeType===5)shape+=i%2?22:-16;
+  else if(routeType===7)shape+=i%2?16:-20;
+  else if(routeType===10)shape+=i%3===1?24:-14;
+  const raw=clamp(targetGap+shape,100,208);
+  if(!count)return{gap:raw,intervals:[]};
+  const width=desiredFloatWidths[i],clearance=clearances[i],extraMax=34+difficulty*.72,intervals=[];
+  for(let k=0;k<=count;k++){
+   const edge=k===0||k===count,minimum=edge?width*.5+clearance:width+clearance;
+   let extra=random()*extraMax;
+   if(routeType===4||routeType===5)extra+=k%2?extraMax*.35:0;
+   else if(routeType===7)extra+=Math.sin((k+1)*Math.PI/(count+2))*extraMax*.45;
+   intervals.push(minimum+extra);
+  }
+  return{gap:intervals.reduce((sum,value)=>sum+value,0),intervals};
+ });
+ const widthPatterns=[1,.75,.9,1.08,.72,.82,1.14,.68,1.02,.78,.7,.86],groundWidths=Array.from({length:segmentCount-1},(_,i)=>Math.max(124,(groundBase+(random()-.5)*115)*widthPatterns[routeType]));
+ const styleExtraHazards=[0,1,1,1,2,1,0,1,1,2,2,1][routeType];
+ platforms=[];stars=[];hazards=[];const segments=[];let x=0;
+ for(let i=0;i<segmentCount;i++){
+  const width=i===0?280:groundWidths[i-1],segment={x,y:anchorYs[i],w:width};segments.push(segment);platforms.push({x:segment.x,y:segment.y,w:segment.w,h:100,kind:'ground'});
+  if(i<segmentCount-1){
+   const plan=gapPlans[i],gap=plan.gap,floatCount=floatCounts[i],floatWidth=floatCount?desiredFloatWidths[i]:0;let previousY=segment.y,cursor=segment.x+segment.w;
+   for(let j=0;j<floatCount;j++){
+    cursor+=plan.intervals[j];
+    const t=(j+1)/(floatCount+1),lineY=segment.y+(anchorYs[i+1]-segment.y)*t,remaining=floatCount-j-1;
+    const wave=routeType===4||routeType===5?(j%2?16:-16):routeType===7?Math.sin(t*Math.PI*3)*25:routeType===10?Math.sin(t*Math.PI*2)*22:(random()-.5)*42;
+    const low=Math.max(previousY-52,anchorYs[i+1]-52*(remaining+1)),high=Math.min(previousY+52,anchorYs[i+1]+52*(remaining+1));
+    const platformY=clamp(lineY+wave,low,high),platformX=cursor-floatWidth/2;
+    platforms.push({x:platformX,y:platformY,w:floatWidth,h:17,kind:'float'});previousY=platformY;
+   }
+   x=segment.x+segment.w+gap
+  }
+ }
+ const lastSegment=segments.at(-1);worldW=lastSegment.x+lastSegment.w;goal={x:worldW-86,y:lastSegment.y-98};
+ for(let i=0;i<10;i++){const si=Math.min(segmentCount-1,Math.floor(i*segmentCount/10)),segment=segments[si],margin=Math.min(48,segment.w*.18),sx=segment.x+margin+random()*Math.max(20,segment.w-margin*2),sy=segment.y-(i%3===0?64+random()*20:28+random()*30);stars.push({x:sx,y:clamp(sy,105,segment.y-20),got:false})}
+ const count=Math.min(11,2+Math.floor(difficulty/7)+styleExtraHazards);
+ for(let i=0;i<count;i++){
+  const si=Math.min(segments.length-1,1+Math.floor((i+random()*.35)*(segments.length-1)/count)),seg=segments[si],nearbyFloats=platforms.filter(p=>p.kind==='float'&&p.x>seg.x-190&&p.x<seg.x+seg.w+110),useFloat=nearbyFloats.length>0&&random()<.34;
+  const perch=useFloat?nearbyFloats[Math.floor(random()*nearbyFloats.length)]:null,surface=perch||seg;
+  const left=surface.x+(perch?16:Math.min(38,surface.w*.18)),right=surface.x+surface.w-(perch?16:Math.min(38,surface.w*.18)),hx=left+random()*Math.max(2,right-left),hy=surface.y-(perch?17:22);
+  hazards.push({x:hx,y:hy,baseY:hy,lo:left,hi:right,s:(random()>.5?1:-1)*(.92+difficulty*.035),r:14+Math.min(7,difficulty*.075),kind:activeTheme.hazardKind,tick:i*53+random()*80,active:true,seed:i});
+ }
 }
-function resetRun(){score=0;levelStars=0;lives=5;finishing=false;camera=player.x+player.w/2-480;checkpoint.active=false;checkpoint.x=checkpointPositions[0]||70;stars.forEach(s=>s.got=false);hazards.forEach(h=>{h.x=h.lo;h.y=h.baseY;h.tick=h.seed*53;h.active=true});player.x=75;player.y=groundY-player.h;player.vx=player.vy=0;player.ground=false;player.invuln=0;player.coyote=0;player.jumpBuffer=0;player.jumpsLeft=2;player.animPhase=0;hud()}
-function startLevel(w,l){if(!levelUnlocked(w,l))return;makeLevel(w,l);resetRun();state='play';menuOverlay.classList.add('hidden');overlay.classList.add('hidden');transitionOverlay.classList.add('hidden');clearKeys();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)}
-function resumeGame(){state='play';overlay.classList.add('hidden');last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)}
+function resetRun(){score=0;levelStars=0;lives=5;finishing=false;player.x=75;player.y=groundY-player.h;camera=player.x+player.w/2-480;cameraY=player.y-330;stars.forEach(s=>s.got=false);hazards.forEach(h=>{h.x=h.lo;h.y=h.baseY;h.tick=h.seed*53;h.active=true});player.vx=player.vy=0;player.ground=false;player.invuln=0;player.coyote=0;player.jumpBuffer=0;player.jumpsLeft=2;player.animPhase=0;hud()}
+function startLevel(w,l){if(!levelUnlocked(w,l))return;if(w===lastAttemptWorld&&l===lastAttemptLevel)tries++;else{tries=1;lastAttemptWorld=w;lastAttemptLevel=l}makeLevel(w,l);resetRun();state='play';updateTouchControls();menuOverlay.classList.add('hidden');overlay.classList.add('hidden');transitionOverlay.classList.add('hidden');clearKeys();last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)}
+function resumeGame(){state='play';updateTouchControls();overlay.classList.add('hidden');last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)}
 function clearKeys(){keys.left=false;keys.right=false;keys.jump=false}
-function pause(){if(state==='play'){state='pause';clearKeys();show('Kurz verschnaufen?','Dein Abenteuer wartet genau hier auf dich.','Weiter','⏸️')}else if(state==='pause')resumeGame()}
-function renderMenu(page='home',worldIndex=selectedWorld){menuPage=page;selectedWorld=worldIndex;menuOverlay.classList.remove('hidden');if(page==='home'){menuCard.innerHTML=`<div class="menuMark">↗</div><h2>Strichheld</h2><p>Springe durch sechs Welten, sammle Sterne und schalte neue Level frei.</p><button class="primary menuMain" data-action="worlds">Welten auswählen</button><div class="menuHint">← → laufen · Leertaste / ↑ springen · Doppelsprung möglich</div>`;return}
+function updateTouchControls(){const coarse=window.matchMedia?.('(pointer: coarse)').matches,noHover=window.matchMedia?.('(hover: none)').matches,mobileTouch=(coarse&&noHover)||((navigator.maxTouchPoints||0)>0&&window.innerWidth<=850);touchControls.classList.toggle('hidden',!(mobileTouch&&state==='play'))}
+addEventListener('resize',updateTouchControls);addEventListener('orientationchange',updateTouchControls);
+function pause(){if(state==='play'){state='pause';updateTouchControls();clearKeys();show('Kurz verschnaufen?','Dein Abenteuer wartet genau hier auf dich.','Weiter','⏸️')}else if(state==='pause')resumeGame()}
+function renderMenu(page='home',worldIndex=selectedWorld){menuPage=page;selectedWorld=worldIndex;menuOverlay.classList.remove('hidden');if(page==='home'){menuCard.innerHTML=`<div class="menuMark">↗</div><h2>Stickman2DPlatformer</h2><p>60 knifflige Parcours, sechs Welten und ein neuer Zufallsweg bei jedem Versuch.</p><button class="primary menuMain" data-action="worlds">Welten auswählen</button><div class="menuHint">← → laufen · Leertaste / ↑ springen · Doppelsprung möglich</div>`;return}
  if(page==='worlds'){menuCard.innerHTML=`<div class="menuTop"><button class="menuBack" data-action="home">← Start</button><span class="menuCount">${worlds.filter((_,i)=>worldUnlocked(i)).length} / ${worlds.length} Welten offen</span></div><h2>Welten</h2><p>Die nächste Welt öffnet sich mit ${STAR_GATE} Sternen aus der vorherigen.</p><div class="worldGrid">${worlds.map((world,i)=>{const unlocked=worldUnlocked(i),stars=i?starsInWorld(i-1):starsInWorld(i);return `<button class="worldCard ${unlocked?'':'locked'}" data-action="world" data-world="${i}" ${unlocked?'':'disabled'} style="--world-accent:${world.accent}"><span class="worldIcon">${unlocked?world.icon:'🔒'}</span><strong>${world.name}</strong><small>${world.description}</small><span class="worldProgress">${i===0?`${starsInWorld(i)} Sterne · ${progress.completed[i].filter(Boolean).length}/10 Level fertig`:`${stars}/${STAR_GATE} Sterne`}</span></button>`}).join('')}</div>`;return}
  const world=worlds[selectedWorld];menuCard.innerHTML=`<div class="menuTop"><button class="menuBack" data-action="worlds">← Welten</button><span class="menuCount">${starsInWorld(selectedWorld)} / 100 Sterne</span></div><div class="worldHeading"><span>${world.icon}</span><div><h2>${world.name}</h2><p>${world.description}</p></div></div><div class="levelGrid">${Array.from({length:10},(_,i)=>{const unlocked=levelUnlocked(selectedWorld,i),done=progress.completed[selectedWorld][i],best=progress.bestStars[selectedWorld][i];return `<button class="levelCard ${unlocked?'':'locked'} ${done?'completed':''}" data-action="level" data-level="${i}" ${unlocked?'':'disabled'} style="--world-accent:${world.accent}"><span class="levelNumber">${unlocked?i+1:'🔒'}</span><small>${done?'Geschafft':unlocked?'Spielen':'Gesperrt'}</small><span class="levelStars">${'★'.repeat(best)}${'☆'.repeat(10-best)}</span></button>`}).join('')}</div><div class="menuHint">Level werden nacheinander freigeschaltet. Sammle Sterne für weitere Welten.</div>`}
 menuCard.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const action=b.dataset.action;if(action==='worlds')renderMenu('worlds');else if(action==='home')renderMenu('home');else if(action==='world')renderMenu('levels',Number(b.dataset.world));else if(action==='level')startLevel(selectedWorld,Number(b.dataset.level))});
 function renderProgress(){const w=activeWorld,l=activeLevel;progress.completed[w][l]=true;progress.bestStars[w][l]=Math.max(progress.bestStars[w][l],levelStars);progress.unlockedLevels[w]=Math.max(progress.unlockedLevels[w],Math.min(10,l+2));saveProgress()}
-function finishLevel(){if(finishing)return;finishing=true;state='transition';clearKeys();renderProgress();transitionText.innerHTML=`${worlds[activeWorld].icon} &nbsp; Welt ${activeWorld+1} · Level ${activeLevel+1}<br><strong>Geschafft!</strong><br><span>+${levelStars} Sterne</span>`;transitionOverlay.classList.remove('hidden');beep(880,.24);setTimeout(()=>{transitionOverlay.classList.add('hidden');state='menu';renderMenu('levels',activeWorld);last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(renderIdle)},850)}
+function finishLevel(){if(finishing)return;finishing=true;state='transition';updateTouchControls();clearKeys();renderProgress();transitionText.innerHTML=`${worlds[activeWorld].icon} &nbsp; Welt ${activeWorld+1} · Level ${activeLevel+1}<br><strong>Geschafft!</strong><br><span>+${levelStars} Sterne</span>`;transitionOverlay.classList.remove('hidden');beep(880,.24);setTimeout(()=>{transitionOverlay.classList.add('hidden');state='menu';renderMenu('levels',activeWorld);last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(renderIdle)},850)}
 function begin(){if(state==='dead')startLevel(activeWorld,activeLevel);else if(state==='pause')resumeGame()}
 startBtn.onclick=begin;pauseBtn.onclick=pause;soundBtn.onclick=()=>{sound=!sound;soundBtn.textContent=sound?'🔊':'🔇'};
 addEventListener('blur',clearKeys);addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp',' ','Space'].includes(e.key))e.preventDefault();if(e.repeat)return;if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')keys.left=true;if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')keys.right=true;if(e.key===' '||e.key==='ArrowUp'||e.key.toLowerCase()==='w')setJump();if(e.key.toLowerCase()==='p'||e.key==='Escape')pause();if(state==='menu'&&e.key==='Enter'){if(menuPage==='home')renderMenu('worlds')}});
@@ -65,18 +144,17 @@ function drawHazard(h){const active=hazardIsActive(h);ctx.save();ctx.translate(h
  else if(h.kind==='storm'){ctx.beginPath();ctx.moveTo(-h.r*.45,-h.r);ctx.lineTo(h.r*.2,-h.r*.15);ctx.lineTo(-h.r*.1,-h.r*.15);ctx.lineTo(h.r*.45,h.r);ctx.lineTo(-h.r*.25,h.r*.2);ctx.lineTo(0,h.r*.2);ctx.closePath();ctx.fill()}
  else{ctx.beginPath();for(let i=0;i<12;i++){const a=i*Math.PI/6,r=i%2?h.r*.72:h.r;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.closePath();ctx.fill()}
  ctx.restore()}
-function drawWorld(){ctx.save();ctx.translate(-camera,0);for(const p of platforms){rounded(p.x,p.y,p.w,p.h,p.kind==='ground'?8:6,activeTheme.platform);rounded(p.x,p.y,p.w,p.kind==='ground'?9:6,5,activeTheme.top);if(p.kind==='ground')for(let x=p.x+13;x<p.x+p.w-5;x+=28){ctx.fillStyle='#ffffff12';ctx.fillRect(x,p.y+18,11,3)}}
+function drawWorld(){ctx.save();ctx.translate(-camera,-cameraY);for(const p of platforms){rounded(p.x,p.y,p.w,p.h,p.kind==='ground'?8:6,activeTheme.platform);rounded(p.x,p.y,p.w,p.kind==='ground'?9:6,5,activeTheme.top);if(p.kind==='ground')for(let x=p.x+13;x<p.x+p.w-5;x+=28){ctx.fillStyle='#ffffff12';ctx.fillRect(x,p.y+18,11,3)}}
  for(const s of stars){if(s.got)continue;const bob=Math.sin(performance.now()*.004+s.x)*4;ctx.save();ctx.translate(s.x,s.y+bob);ctx.shadowColor=activeTheme.star;ctx.shadowBlur=15;ctx.fillStyle=activeTheme.star;ctx.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?7:13;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.closePath();ctx.fill();ctx.restore()}
- hazards.forEach(drawHazard);ctx.fillStyle='#e7efff';ctx.fillRect(checkpoint.x,checkpoint.y,4,81);ctx.fillStyle=checkpoint.active?activeTheme.accent:'#9da9c9';ctx.beginPath();ctx.moveTo(checkpoint.x+4,checkpoint.y);ctx.lineTo(checkpoint.x+37,checkpoint.y+11);ctx.lineTo(checkpoint.x+4,checkpoint.y+23);ctx.fill();ctx.fillStyle='#e7efff';ctx.fillRect(goal.x,goal.y,5,100);for(let row=0;row<4;row++)for(let col=0;col<4;col++){ctx.fillStyle=(row+col)%2?'#ffffff':activeTheme.accent;ctx.fillRect(goal.x+5+col*10,goal.y+row*10,10,10)}ctx.restore();drawPlayer()}
-function drawPlayer(){const x=480,y=Math.max(0,Math.min(465,player.y)),running=player.ground&&Math.abs(player.vx)>.35,phase=player.animPhase,stride=running?Math.sin(phase)*12*player.face:0,armSwing=running?Math.sin(phase+Math.PI)*10*player.face:0,bob=running?Math.abs(Math.sin(phase))*2:0;ctx.save();ctx.translate(x,y+bob);ctx.rotate(running?player.face*.045:0);ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#f6f7ff';ctx.lineWidth=4;ctx.shadowColor=activeTheme.accent;ctx.shadowBlur=7;ctx.beginPath();ctx.arc(0,7,7,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(0,15);ctx.lineTo(0,32);if(running){ctx.moveTo(0,20);ctx.lineTo(-player.face*5+armSwing,29);ctx.moveTo(0,20);ctx.lineTo(player.face*5-armSwing,29)}else if(!player.ground&&player.vy<0){ctx.moveTo(0,20);ctx.lineTo(-13,10);ctx.moveTo(0,20);ctx.lineTo(13,10)}else{ctx.moveTo(0,20);ctx.lineTo(-10,27);ctx.moveTo(0,20);ctx.lineTo(10,27)}ctx.moveTo(0,32);ctx.lineTo(player.face*7+stride,45);ctx.moveTo(0,32);ctx.lineTo(-player.face*7-stride,45);ctx.stroke();if(running){ctx.shadowBlur=0;ctx.strokeStyle=activeTheme.accent+'88';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-player.face*17,32);ctx.lineTo(-player.face*26,32);ctx.moveTo(-player.face*13,37);ctx.lineTo(-player.face*20,37);ctx.stroke()}ctx.restore()}
-function update(dt){const axis=(keys.right?1:0)-(keys.left?1:0);if(axis){const reversing=player.vx*axis<0,acceleration=player.ground?(reversing?.82:.68):(reversing?.52:.4);player.vx+=axis*acceleration*dt;player.face=axis}else{player.vx*=Math.pow(player.ground?.84:.985,dt);if(Math.abs(player.vx)<.035)player.vx=0}player.vx=Math.max(-4.3,Math.min(4.3,player.vx));if(player.ground&&Math.abs(player.vx)>.12)player.animPhase+=Math.abs(player.vx)*.10*dt;const distance=Math.max(Math.abs(player.vx*dt),Math.abs(player.vy*dt+.26*dt*dt)),steps=Math.max(1,Math.ceil(distance/4)),step=dt/steps;if(player.ground){player.coyote=9;player.jumpsLeft=2}else player.coyote=Math.max(0,player.coyote-dt);player.jumpBuffer=Math.max(0,player.jumpBuffer-dt);if(player.jumpBuffer>0&&(player.coyote>0||player.jumpsLeft>0)){player.vy=-13.6;player.ground=false;player.coyote=0;player.jumpsLeft=Math.max(0,player.jumpsLeft-1);player.jumpBuffer=0;beep(470,.06)}player.ground=false;
- for(let n=0;n<steps;n++){player.x+=player.vx*step;if(player.x<0){player.x=0;player.vx=0}const previousBottom=player.y+player.h;player.vy=Math.min(13,player.vy+.52*step);player.y+=player.vy*step;if(player.vy>=0)for(const p of platforms){const overlaps=player.x+player.w>p.x&&player.x<p.x+p.w;if(overlaps&&previousBottom<=p.y+1&&player.y+player.h>=p.y){player.y=p.y-player.h;player.vy=0;player.ground=true;player.coyote=9;player.jumpsLeft=2;break}}}
+ hazards.forEach(drawHazard);ctx.fillStyle='#e7efff';ctx.fillRect(goal.x,goal.y,5,100);for(let row=0;row<4;row++)for(let col=0;col<4;col++){ctx.fillStyle=(row+col)%2?'#ffffff':activeTheme.accent;ctx.fillRect(goal.x+5+col*10,goal.y+row*10,10,10)}ctx.restore();drawPlayer()}
+function drawPlayer(){const x=480,y=Math.max(-120,Math.min(520,player.y-cameraY)),running=player.ground&&Math.abs(player.vx)>.35,phase=player.animPhase,stride=running?Math.sin(phase)*12*player.face:0,armSwing=running?Math.sin(phase+Math.PI)*10*player.face:0,bob=running?Math.abs(Math.sin(phase))*2:0;ctx.save();ctx.translate(x,y+bob);ctx.rotate(running?player.face*.045:0);ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#f6f7ff';ctx.lineWidth=4;ctx.shadowColor=activeTheme.accent;ctx.shadowBlur=7;ctx.beginPath();ctx.arc(0,7,7,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(0,15);ctx.lineTo(0,32);if(running){ctx.moveTo(0,20);ctx.lineTo(-player.face*5+armSwing,29);ctx.moveTo(0,20);ctx.lineTo(player.face*5-armSwing,29)}else if(!player.ground&&player.vy<0){ctx.moveTo(0,20);ctx.lineTo(-13,10);ctx.moveTo(0,20);ctx.lineTo(13,10)}else{ctx.moveTo(0,20);ctx.lineTo(-10,27);ctx.moveTo(0,20);ctx.lineTo(10,27)}ctx.moveTo(0,32);ctx.lineTo(player.face*7+stride,45);ctx.moveTo(0,32);ctx.lineTo(-player.face*7-stride,45);ctx.stroke();if(running){ctx.shadowBlur=0;ctx.strokeStyle=activeTheme.accent+'88';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-player.face*17,32);ctx.lineTo(-player.face*26,32);ctx.moveTo(-player.face*13,37);ctx.lineTo(-player.face*20,37);ctx.stroke()}ctx.restore()}
+function update(dt){const axis=(keys.right?1:0)-(keys.left?1:0);if(axis){const reversing=player.vx*axis<0,acceleration=player.ground?(reversing?.82:.68):(reversing?.52:.4);player.vx+=axis*acceleration*dt;player.face=axis}else{player.vx*=Math.pow(player.ground?.84:.985,dt);if(Math.abs(player.vx)<.035)player.vx=0}player.vx=Math.max(-4.3,Math.min(4.3,player.vx));if(player.ground&&Math.abs(player.vx)>.12)player.animPhase+=Math.abs(player.vx)*.10*dt;const distance=Math.max(Math.abs(player.vx*dt),Math.abs(player.vy*dt+.31*dt*dt)),steps=Math.max(1,Math.ceil(distance/4)),step=dt/steps;if(player.ground){player.coyote=9;player.jumpsLeft=2}else player.coyote=Math.max(0,player.coyote-dt);player.jumpBuffer=Math.max(0,player.jumpBuffer-dt);if(player.jumpBuffer>0&&(player.coyote>0||player.jumpsLeft>0)){player.vy=-10.8;player.ground=false;player.coyote=0;player.jumpsLeft=Math.max(0,player.jumpsLeft-1);player.jumpBuffer=0;beep(470,.06)}player.ground=false;
+ for(let n=0;n<steps;n++){player.x+=player.vx*step;if(player.x<0){player.x=0;player.vx=0}const previousBottom=player.y+player.h;player.vy=Math.min(13,player.vy+.62*step);player.y+=player.vy*step;if(player.vy>=0)for(const p of platforms){const overlaps=player.x+player.w>p.x&&player.x<p.x+p.w;if(overlaps&&previousBottom<=p.y+1&&player.y+player.h>=p.y){player.y=p.y-player.h;player.vy=0;player.ground=true;player.coyote=9;player.jumpsLeft=2;break}}}
  for(const h of hazards){h.tick+=dt;if(h.kind==='lava'||h.kind==='fire')h.active=Math.sin(h.tick*.027)>-.15;else h.active=true;if(h.kind==='crystal'||h.kind==='fire')h.y=h.baseY+Math.sin(h.tick*.035+h.seed)*18;else if(h.kind==='storm')h.y=h.baseY+Math.sin(h.tick*.05+h.seed)*24;if(h.kind!=='lava'){h.x+=h.s*dt;if(h.x>h.hi||h.x<h.lo)h.s*=-1}if(hazardIsActive(h)&&player.invuln<=0&&Math.hypot(player.x+13-h.x,player.y+25-h.y)<h.r+15){hurt();if(state!=='play')return}}
- if(player.y>610){hurt();if(state!=='play')return}if(player.invuln>0)player.invuln-=dt;for(const s of stars){if(!s.got&&Math.hypot(player.x+13-s.x,player.y+22-s.y)<23){s.got=true;levelStars++;score=levelStars;hud();beep(820,.11)}}
- for(const cp of checkpointPositions)if(player.x>cp&&!checkpoint.active||player.x>cp&&cp>checkpoint.x){checkpoint.x=cp;checkpoint.active=true;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),900);beep(710,.12)}
- if(!finishing&&player.x+player.w>goal.x&&player.y+player.h>goal.y)finishLevel();camera=player.x+player.w/2-480}
-function hurt(){lives--;hud();beep(180,.2);if(lives<=0){state='dead';clearKeys();show('Versuch fehlgeschlagen','Sammle Sterne, weiche den Hindernissen aus und probiere es noch einmal.','Level neu starten','💫')}else{player.x=checkpoint.active?checkpoint.x:70;player.y=groundY-player.h;player.vx=player.vy=0;player.ground=false;player.coyote=0;player.jumpBuffer=0;player.jumpsLeft=2;player.invuln=100}}
+ if(player.y+player.h>groundY+14){hurt();if(state!=='play')return;camera=player.x+player.w/2-480;cameraY=player.y-330;return}if(player.invuln>0)player.invuln-=dt;for(const s of stars){if(!s.got&&Math.hypot(player.x+13-s.x,player.y+22-s.y)<23){s.got=true;levelStars++;score=levelStars;hud();beep(820,.11)}}
+ if(!finishing&&player.x+player.w>goal.x&&player.y+player.h>goal.y)finishLevel();camera=player.x+player.w/2-480;cameraY=player.y-330}
+function hurt(){lives--;hud();beep(180,.2);if(lives<=0){state='dead';updateTouchControls();clearKeys();show('Versuch fehlgeschlagen','Sammle Sterne, weiche den Hindernissen aus und probiere es noch einmal.','Level neu starten','💫')}else{player.x=75;player.y=groundY-player.h;camera=player.x+player.w/2-480;cameraY=player.y-330;player.vx=player.vy=0;player.ground=false;player.coyote=0;player.jumpBuffer=0;player.jumpsLeft=2;player.invuln=100}}
 function loop(t){if(state!=='play')return;const dt=Math.min((t-last)/16.67,2);last=t;update(dt);drawBg();drawWorld();if(state==='play')raf=requestAnimationFrame(loop)}
 function renderIdle(){if(state==='play')return;drawBg();drawWorld();raf=requestAnimationFrame(renderIdle)}
-makeLevel(0,0);resetRun();renderMenu('home');hud();renderIdle();
+makeLevel(0,0);resetRun();renderMenu('home');updateTouchControls();hud();renderIdle();
 })();
