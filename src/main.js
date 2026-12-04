@@ -34,7 +34,7 @@ function circleHitsRect(cx,cy,r,rect){const x=clamp(cx,rect.x,rect.x+rect.w),y=c
 function rectsOverlap(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
 function makeLevel(w,l){
  activeWorld=w;activeLevel=l;activeTheme=worlds[w];document.documentElement.style.setProperty('--mint',activeTheme.accent);
- const difficulty=10+w*10+l,random=seededRandom(w,l),segmentCount=Math.min(14,6+Math.floor(difficulty/6)),routeType=Math.floor(random()*12),targetGap=112+difficulty*.72,groundBase=Math.max(145,292-difficulty*1.35);
+ const difficulty=10+w*10+l,random=seededRandom(w,l),segmentCount=Math.min(14,6+Math.floor(difficulty/6)),routeType=(l*5+w*3+Math.floor(random()*4))%18,worldTheme=w,targetGap=112+difficulty*.72,groundBase=Math.max(145,292-difficulty*1.35),levelTheme=l%3;
  // Twelve route blueprints give each run a different large-scale silhouette, not only new gap sizes.
  const anchorYs=[groundY],profileNoise=()=>((random()-.5)*30);
  for(let i=1;i<segmentCount;i++){
@@ -51,6 +51,13 @@ function makeLevel(w,l){
    case 8:y=t<.42?430-260*(t/.42):170+260*((t-.42)/.58);break;     // dip and rise
    case 9:y=t<.34?430-260*(t/.34):t<.68?170:170+260*((t-.68)/.32);break; // shelf
    case 10:y=355-Math.sin(t*Math.PI*4)*175;break;                  // repeated peaks
+   case 11:y=280+Math.sin(t*Math.PI*6)*120+Math.sin(t*Math.PI*2)*60;break; // complex waves
+   case 12:y=200+Math.cos(t*Math.PI*3)*150+Math.sin(t*Math.PI*8)*40;break; // oscillating path
+   case 13:y=t<.5?430-200*t:230+200*((t-.5)/.5);break;            // V-shape
+   case 14:y=430-Math.abs(t-.5)*300;break;                         // inverted V
+   case 15:y=350+Math.sin(t*Math.PI*2)*100+Math.cos(t*Math.PI*3)*50;break; // spiral pattern
+   case 16:y=430-(t<.3?100:t<.7?200:100)*t;break;                 // stair-step variation
+   case 17:y=250+Math.sin(t*Math.PI)*100+Math.sin(t*Math.PI*5)*30;break; // layered waves
    default:y=155+random()*285;break;                               // scattered heights
   }
   anchorYs.push(clamp(y+profileNoise(),145,442));
@@ -66,6 +73,13 @@ function makeLevel(w,l){
    case 8:count=Math.floor(random()*4);break;
    case 9:count=2+Math.floor(random()*3);break;
    case 10:count=3+Math.floor(random()*3);break;
+   case 11:count=2+Math.floor(random()*4);break; // complex waves - more platforms
+   case 12:count=1+Math.floor(random()*2);break; // oscillating path - fewer platforms
+   case 13:count=3+Math.floor(random()*3);break; // V-shape - medium platforms
+   case 14:count=2+Math.floor(random()*5);break; // inverted V - variable platforms
+   case 15:count=4+Math.floor(random()*2);break; // spiral pattern - many platforms
+   case 16:count=1+Math.floor(random()*2);break; // stair-step - fewer platforms
+   case 17:count=3+Math.floor(random()*3);break; // layered waves - medium platforms
    default:count=Math.floor(random()*6);break;
   }
   const rise=Math.abs(anchorYs[i+1]-anchorYs[i]),rawGap=targetGap+(random()-.5)*(25+difficulty*.24);
@@ -78,6 +92,13 @@ function makeLevel(w,l){
   if(routeType===4||routeType===5)shape+=i%2?22:-16;
   else if(routeType===7)shape+=i%2?16:-20;
   else if(routeType===10)shape+=i%3===1?24:-14;
+  else if(routeType===11)shape+=Math.sin(i*1.3)*26;               // complex waves - rhythmic gaps
+  else if(routeType===12)shape+=i%2?-18:20;                       // oscillating path - alternating
+  else if(routeType===13)shape+=i%3===0?26:-12;                   // V-shape - long-short rhythm
+  else if(routeType===14)shape+=(random()-.5)*70;                 // inverted V - chaotic gaps
+  else if(routeType===15)shape+=i%2?20:-8;                        // spiral pattern - steady rhythm
+  else if(routeType===16)shape+=i%2?14:-24;                       // stair-step - short-long
+  else if(routeType===17)shape+=Math.cos(i*.9)*22;                // layered waves - smooth rhythm
   const raw=clamp(targetGap+shape,100,208);
   if(!count)return{gap:raw,intervals:[]};
   const width=desiredFloatWidths[i],clearance=clearances[i],extraMax=34+difficulty*.72,intervals=[];
@@ -86,12 +107,19 @@ function makeLevel(w,l){
    let extra=random()*extraMax;
    if(routeType===4||routeType===5)extra+=k%2?extraMax*.35:0;
    else if(routeType===7)extra+=Math.sin((k+1)*Math.PI/(count+2))*extraMax*.45;
+   else if(routeType===11)extra+=Math.sin(k*1.1)*extraMax*.3;      // complex waves - wavy spacing
+   else if(routeType===12)extra+=k%2?extraMax*.25:0;               // oscillating path - clustered
+   else if(routeType===13)extra+=(k%2?-1:1)*extraMax*.3;           // V-shape - alternating spread
+   else if(routeType===14)extra+=random()*extraMax*.4;             // inverted V - extra chaos
+   else if(routeType===15)extra+=Math.cos(k*.8)*extraMax*.35;      // spiral pattern - smooth pulses
+   else if(routeType===16)extra+=k%3===0?extraMax*.4:0;            // stair-step - periodic bursts
+   else if(routeType===17)extra+=Math.sin(k*.6)*extraMax*.4;       // layered waves - gentle waves
    intervals.push(minimum+extra);
   }
   return{gap:intervals.reduce((sum,value)=>sum+value,0),intervals};
  });
- const widthPatterns=[1,.75,.9,1.08,.72,.82,1.14,.68,1.02,.78,.7,.86],groundWidths=Array.from({length:segmentCount-1},(_,i)=>Math.max(124,(groundBase+(random()-.5)*115)*widthPatterns[routeType]));
- const styleExtraHazards=[0,1,1,1,2,1,0,1,1,2,2,1][routeType];
+ const widthPatterns=[1,.75,.9,1.08,.72,.82,1.14,.68,1.02,.78,.7,.86,.8,.95,.88,.92,.84,.9],groundWidths=Array.from({length:segmentCount-1},(_,i)=>Math.max(124,(groundBase+(random()-.5)*115)*widthPatterns[routeType]));
+ const styleExtraHazards=[0,1,1,1,2,1,0,1,1,2,2,1,2,1,2,2,1,2][routeType];
  platforms=[];stars=[];hazards=[];const segments=[];let x=0;
  for(let i=0;i<segmentCount;i++){
   const width=i===0?280:groundWidths[i-1],segment={x,y:anchorYs[i],w:width};segments.push(segment);platforms.push({x:segment.x,y:segment.y,w:segment.w,h:100,kind:'ground'});
@@ -100,7 +128,7 @@ function makeLevel(w,l){
    for(let j=0;j<floatCount;j++){
     cursor+=plan.intervals[j];
     const t=(j+1)/(floatCount+1),lineY=segment.y+(anchorYs[i+1]-segment.y)*t,remaining=floatCount-j-1;
-    const wave=routeType===4||routeType===5?(j%2?16:-16):routeType===7?Math.sin(t*Math.PI*3)*25:routeType===10?Math.sin(t*Math.PI*2)*22:(random()-.5)*42;
+    const wave=routeType===4||routeType===5?(j%2?16:-16):routeType===7?Math.sin(t*Math.PI*3)*25:routeType===10?Math.sin(t*Math.PI*2)*22:routeType===11?Math.sin(t*Math.PI*4)*30:routeType===12?Math.cos(t*Math.PI*2)*20:routeType===13?(j%2?20:-20):routeType===14?(random()-.5)*50:routeType===15?Math.sin(t*Math.PI*5)*28:routeType===16?(j%2?14:-14):routeType===17?Math.sin(t*Math.PI*3)*30:(random()-.5)*42;
     const low=Math.max(previousY-52,anchorYs[i+1]-52*(remaining+1)),high=Math.min(previousY+52,anchorYs[i+1]+52*(remaining+1));
     const platformY=clamp(lineY+wave,low,high),platformX=cursor-floatWidth/2;
     platforms.push({x:platformX,y:platformY,w:floatWidth,h:17,kind:'float'});previousY=platformY;
