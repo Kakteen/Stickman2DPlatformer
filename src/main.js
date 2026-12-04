@@ -109,7 +109,7 @@ function makeLevel(w,l){
   }
  }
  const lastSegment=segments.at(-1);worldW=lastSegment.x+lastSegment.w;goal={x:worldW-86,y:lastSegment.y-98};
- for(let i=0;i<10;i++){const si=Math.min(segmentCount-1,Math.floor(i*segmentCount/10)),segment=segments[si],margin=Math.min(48,segment.w*.18),sx=segment.x+margin+random()*Math.max(20,segment.w-margin*2),sy=segment.y-(i%3===0?64+random()*20:28+random()*30);stars.push({x:sx,y:clamp(sy,105,segment.y-20),got:false})}
+ for(let i=0;i<10;i++){const si=Math.min(segmentCount-1,Math.floor(i*segmentCount/10)),segment=segments[si],margin=Math.min(48,segment.w*.18),randomX=segment.x+margin+random()*Math.max(20,segment.w-margin*2),sx=i===9?Math.max(segment.x+margin+12,Math.min(goal.x-28,segment.x+segment.w-margin-12)):randomX,sy=segment.y-(i%3===0?64+random()*20:28+random()*30);stars.push({x:sx,y:clamp(sy,105,segment.y-20),got:false})}
  const count=Math.min(11,2+Math.floor(difficulty/7)+styleExtraHazards);
  for(let i=0;i<count;i++){
   const si=Math.min(segments.length-1,1+Math.floor((i+random()*.35)*(segments.length-1)/count)),seg=segments[si],nearbyFloats=platforms.filter(p=>p.kind==='float'&&p.x>seg.x-190&&p.x<seg.x+seg.w+110),useFloat=nearbyFloats.length>0&&random()<.34;
